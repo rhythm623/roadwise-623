@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -16,113 +15,115 @@ font-family:-apple-system,BlinkMacSystemFont,sans-serif;
 }
 #map{
 position:fixed;
-inset:0;
-z-index:0;
+inset:0 0 235px;
 background:#203d35;
 }
 .header{
 position:fixed;
-top:16px;
+top:max(12px,env(safe-area-inset-top));
 left:12px;
 right:12px;
 z-index:1000;
-background:rgba(13,25,30,.95);
-padding:18px;
-border-radius:22px;
+background:rgba(13,25,30,.96);
+padding:14px;
+border-radius:20px;
 box-shadow:0 4px 20px #0005;
 }
 .brand{
 color:#69caff;
-font-size:23px;
+font-size:21px;
 font-weight:900;
 letter-spacing:2px;
 }
 .tagline{
-font-size:11px;
+font-size:9px;
 color:#a7b9c1;
 letter-spacing:2px;
 margin-top:4px;
 }
 #location{
-font-size:25px;
+font-size:23px;
 font-weight:700;
-margin-top:14px;
+margin-top:9px;
 }
 #status{
-font-size:12px;
+font-size:11px;
 color:#9bb7c5;
 margin-top:5px;
 }
 .dashboard{
 position:fixed;
-bottom:20px;
-left:12px;
-right:12px;
+bottom:max(10px,env(safe-area-inset-bottom));
+left:10px;
+right:10px;
 z-index:1000;
-background:rgba(13,25,30,.96);
-padding:18px;
-border-radius:24px;
+background:rgba(13,25,30,.97);
+padding:13px;
+border-radius:22px;
 box-shadow:0 4px 25px #0006;
+max-height:48vh;
+overflow-y:auto;
 }
 .stats{
 display:flex;
 justify-content:space-around;
 text-align:center;
-margin-bottom:15px;
+margin-bottom:10px;
 }
 .number{
-font-size:30px;
+font-size:27px;
 font-weight:800;
 }
 .label{
-font-size:11px;
+font-size:10px;
 color:#9bb7c5;
 }
 .discover{
 border-top:1px solid #35464e;
-padding-top:15px;
+padding-top:10px;
 }
 .discover-title{
 color:#75e4b1;
-font-size:14px;
+font-size:13px;
 font-weight:800;
 letter-spacing:1px;
 }
 #fact{
-font-size:15px;
+font-size:13px;
 line-height:1.4;
-min-height:45px;
-margin:10px 0;
+margin:8px 0;
+max-height:66px;
+overflow-y:auto;
+}
+.buttons{
+display:flex;
+gap:8px;
 }
 button{
-width:100%;
+flex:1;
 border:0;
-border-radius:14px;
-padding:13px;
-margin-top:8px;
-font-size:15px;
+border-radius:12px;
+padding:12px 6px;
+font-size:13px;
 font-weight:700;
 background:#1688ed;
 color:white;
 }
-.secondary{background:#30434d}
-.settings{
-display:flex;
-justify-content:space-between;
-align-items:center;
-font-size:13px;
-margin-top:12px;
-}
-input[type=checkbox]{
-width:22px;
-height:22px;
-accent-color:#2dc88a;
+#tour{background:#178451}
+#tour.active{background:#c43b3b}
+#tourStatus{
+font-size:11px;
+color:#75e4b1;
+margin-top:8px;
 }
 .footer{
 text-align:center;
-font-size:10px;
+font-size:9px;
 color:#8da5af;
-margin-top:12px;
+margin-top:8px;
+}
+.leaflet-control-attribution{
+font-size:9px!important;
 }
 </style>
 </head>
@@ -134,7 +135,7 @@ margin-top:12px;
 <div class="brand">ROADWISE 623</div>
 <div class="tagline">NAVIGATE • DISCOVER • EXPLORE</div>
 <div id="location">Ready to explore</div>
-<div id="status">Tap Start RoadWise to begin</div>
+<div id="status">Start GPS to detect your location</div>
 </div>
 
 <div class="dashboard">
@@ -154,25 +155,30 @@ margin-top:12px;
 </div>
 
 <div class="discover">
-<div class="discover-title">🔊 ROADWISE DISCOVER</div>
-<div id="fact">Every road has a story. Let's discover yours.</div>
+<div class="discover-title">
+🔊 ROADWISE DISCOVER
+</div>
 
-<button id="start" onclick="startRoadWise()">
-Start RoadWise
+<div id="fact">
+Every road has a story. Let's discover yours.
+</div>
+
+<div class="buttons">
+<button id="start" onclick="startGPS()">
+Start GPS
 </button>
-
-<button class="secondary" onclick="readFact()">
-🔊 Hear a Fun Fact
+<button id="tour" onclick="toggleTour()" aria-pressed="false">
+▶ Start Fun Facts
 </button>
+</div>
 
-<div class="settings">
-<span>Automatic audio announcements</span>
-<input type="checkbox" id="auto" checked>
+<div id="tourStatus">
+Continuous Fun Facts: OFF
 </div>
 </div>
 
 <div class="footer">
-PROJECT 11 • VERSION 0.1<br>
+PROJECT 11 • VERSION 0.1.1<br>
 Experimental • Not for navigation or safety alerts
 </div>
 </div>
@@ -182,189 +188,493 @@ Experimental • Not for navigation or safety alerts
 <script>
 const $ = id => document.getElementById(id);
 
-let map, marker, watchId = null;
+let map, marker;
+let watchId = null;
 let currentState = "";
+let currentCity = "";
 let lastLookup = 0;
-let lastAnnouncement = "";
 let lookupBusy = false;
-let currentFact =
-"Welcome to RoadWise 623. Every road has a story.";
+let gpsSession = 0;
+
+let tourOn = false;
+let tourTimer = null;
+let tourGeneration = 0;
+let activeSpeech = null;
+
+const spokenFacts = new Set();
 
 const facts = {
-"Washington":
+
+"Montana":[
+"Montana is known as Big Sky Country because of its vast landscapes and wide open skies.",
+
+"Montana became the forty-first state of the United States on November eighth, eighteen eighty-nine.",
+
+"The capital of Montana is Helena, while Billings is its largest city.",
+
+"Montana is the fourth largest state in the United States by area.",
+
+"Missoula is often called the Garden City and is home to the University of Montana.",
+
+"The Clark Fork River flows through western Montana and the city of Missoula.",
+
+"The Rocky Mountains dominate western Montana, while the eastern part of the state contains vast plains.",
+
+"The Continental Divide separates waters flowing toward the Pacific Ocean from waters flowing toward the Atlantic drainage system.",
+
+"Homestake Pass near Butte crosses the Continental Divide at approximately six thousand three hundred fifty feet above sea level.",
+
+"Butte was once one of the most important copper mining centers in the world.",
+
+"Montana's Glacier National Park is famous for alpine lakes, dramatic mountains, and the Going to the Sun Road.",
+
+"Yellowstone National Park extends into Montana, Wyoming, and Idaho.",
+
+"The official state animal of Montana is the grizzly bear.",
+
+"The western meadowlark is Montana's official state bird.",
+
+"Montana's official state flower is the bitterroot.",
+
+"The name Montana comes from a Spanish word meaning mountain or mountainous country.",
+
+"Bozeman is home to Montana State University and the Museum of the Rockies.",
+
+"Montana has a rich dinosaur fossil history, including discoveries of Tyrannosaurus rex.",
+
+"Flathead Lake is one of the largest natural freshwater lakes in the western United States.",
+
+"The Missouri River begins near Three Forks, Montana.",
+
+"Montana is home to several Indigenous nations, including the Blackfeet, Crow, Northern Cheyenne, and Salish peoples.",
+
+"The Lewis and Clark expedition traveled through what is now Montana during its exploration of the American West.",
+
+"Livingston, Montana, serves as a gateway to the Paradise Valley and Yellowstone National Park.",
+
+"Montana's state motto, Oro y Plata, means gold and silver in Spanish.",
+
+"Montana is famous for its huckleberries, which are used in jams, pies, ice cream, and other treats.",
+
+"Big Sky Resort is located in southwestern Montana and is known for its mountain scenery and skiing.",
+
+"The Little Bighorn Battlefield National Monument preserves the history of the eighteen seventy-six battle.",
+
+"The Beartooth Highway is a scenic mountain road connecting Montana and Wyoming.",
+
+"Montana's eastern badlands contain remarkable rock formations and ancient fossil deposits.",
+
+"Montana's wide range of landscapes provides habitats for elk, moose, bison, mountain goats, and many other animals."
+],
+
+"Idaho":[
+"Idaho is known as the Gem State.",
+"Idaho became a state in eighteen ninety.",
+"Boise is the capital of Idaho.",
+"Idaho is famous for growing potatoes.",
+"The Snake River flows across southern Idaho.",
+"Idaho contains portions of the Rocky Mountains.",
+"Hells Canyon is one of the deepest river gorges in North America."
+],
+
+"Washington":[
 "Washington is known as the Evergreen State.",
-"Idaho":
-"Idaho is known as the Gem State and is famous for its potatoes.",
-"Montana":
-"Welcome to Big Sky Country. Montana is home to Glacier National Park and part of Yellowstone National Park.",
-"Wyoming":
-"Wyoming is home to Devils Tower and most of Yellowstone National Park.",
-"South Dakota":
-"South Dakota is home to Mount Rushmore and Badlands National Park.",
-"North Dakota":
+"Mount Rainier is an active volcano.",
+"Washington is famous for its apple production.",
+"Olympia is the state capital.",
+"The Cascade Mountains divide much of eastern and western Washington.",
+"The Columbia River is an important part of Washington's geography."
+],
+
+"Wyoming":[
+"Wyoming is known as the Equality State.",
+"Most of Yellowstone National Park is located in Wyoming.",
+"Devils Tower became America's first national monument.",
+"Cheyenne is the capital of Wyoming.",
+"Grand Teton National Park is famous for its dramatic mountain peaks.",
+"Wyoming was the first United States territory to grant women the right to vote."
+],
+
+"South Dakota":[
+"South Dakota is home to Mount Rushmore.",
+"Badlands National Park contains dramatic rock formations.",
+"Pierre is the capital of South Dakota.",
+"The Black Hills contain forests and mountains.",
+"Custer State Park is famous for its bison.",
+"The Missouri River flows through South Dakota."
+],
+
+"North Dakota":[
 "North Dakota is known as the Peace Garden State.",
-"Minnesota":
+"Bismarck is the capital of North Dakota.",
+"Theodore Roosevelt National Park preserves beautiful badlands landscapes.",
+"North Dakota is an important agricultural state."
+],
+
+"Minnesota":[
 "Minnesota is known as the Land of Ten Thousand Lakes.",
-"Wisconsin":
-"Wisconsin is famous for its dairy farms and cheese.",
-"Illinois":
+"The Mississippi River begins at Lake Itasca.",
+"Saint Paul is the capital of Minnesota.",
+"Minnesota borders Lake Superior.",
+"Minneapolis and Saint Paul are known as the Twin Cities."
+],
+
+"Wisconsin":[
+"Wisconsin is known as America's Dairyland.",
+"Madison is the capital of Wisconsin.",
+"Wisconsin borders Lake Michigan and Lake Superior.",
+"Green Bay is home to the Packers.",
+"Wisconsin is famous for its cheese."
+],
+
+"Illinois":[
 "Illinois is known as the Land of Lincoln.",
-"Iowa":
+"Springfield is the capital of Illinois.",
+"Chicago sits along Lake Michigan.",
+"Historic Route Sixty-Six begins in Chicago.",
+"Illinois became a state in eighteen eighteen."
+],
+
+"Iowa":[
 "Iowa is known as the Hawkeye State.",
-"Nebraska":
-"Nebraska is known as the Cornhusker State."
+"Des Moines is the capital of Iowa.",
+"Iowa is famous for its agricultural history.",
+"The Mississippi River forms Iowa's eastern border."
+],
+
+"Nebraska":[
+"Nebraska is known as the Cornhusker State.",
+"Lincoln is the capital of Nebraska.",
+"The Platte River flows through Nebraska.",
+"Nebraska is home to the scenic Sandhills region."
+]
+
 };
 
+const generalFacts = [
+"The United States Interstate Highway System was authorized in nineteen fifty-six.",
+"Interstate Ninety stretches from Seattle to Boston.",
+"Interstate Ninety is the longest interstate highway in the United States."
+];
+
 if(window.L){
-map = L.map("map",{
-zoomControl:false
-}).setView([39.8,-98.5],4);
 
-L.tileLayer(
-"https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-{
-attribution:"&copy; OpenStreetMap &copy; CARTO",
-maxZoom:19
-}).addTo(map);
+ map=L.map("map",{
+ zoomControl:false
+ }).setView([39.8,-98.5],4);
+
+ L.tileLayer(
+ "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+ {
+ attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+ maxZoom:19
+ }).addTo(map);
+
 }
 
-function speak(message){
-if(!("speechSynthesis" in window)){
-$("status").textContent="Voice unavailable";
-return;
-}
-speechSynthesis.cancel();
-const voice = new SpeechSynthesisUtterance(message);
-voice.lang="en-US";
-voice.rate=0.92;
-speechSynthesis.speak(voice);
-}
+function stopSpeech(){
+ clearTimeout(tourTimer);
+ tourTimer=null;
+ tourGeneration++;
 
-function readFact(){
-speak(currentFact);
+ if("speechSynthesis" in window){
+ speechSynthesis.cancel();
+ }
+ activeSpeech=null;
 }
 
-function startRoadWise(){
-if(watchId !== null){
-navigator.geolocation.clearWatch(watchId);
-watchId=null;
-$("start").textContent="Start RoadWise";
-$("status").textContent="GPS paused";
-speechSynthesis.cancel();
-return;
+function setTourButton(){
+ $("tour").classList.toggle("active",tourOn);
+ $("tour").setAttribute("aria-pressed",String(tourOn));
+
+ $("tour").textContent=tourOn
+ ?"■ Stop Fun Facts"
+ :"▶ Start Fun Facts";
+
+ $("tourStatus").textContent=tourOn
+ ?"Continuous Fun Facts: ON"
+ :"Continuous Fun Facts: OFF";
 }
 
-if(!navigator.geolocation){
-$("status").textContent="GPS unavailable";
-return;
+function stopTour(){
+ tourOn=false;
+ stopSpeech();
+ setTourButton();
 }
 
-speak("Welcome to RoadWise 623. Your road trip companion.");
+function toggleTour(){
 
-$("status").textContent="Connecting to GPS...";
-$("start").textContent="Stop RoadWise";
+ if(tourOn){
+ stopTour();
+ return;
+ }
 
-watchId=navigator.geolocation.watchPosition(
-updatePosition,
-error=>{
-$("status").textContent=error.message;
-navigator.geolocation.clearWatch(watchId);
-watchId=null;
-$("start").textContent="Start RoadWise";
-},
-{
-enableHighAccuracy:true,
-maximumAge:5000,
-timeout:20000
-});
+ if(!("speechSynthesis" in window)){
+ $("tourStatus").textContent="Voice unavailable";
+ return;
+ }
+
+ tourOn=true;
+ setTourButton();
+ playNextFact();
+
 }
 
-function updatePosition(position){
-const c=position.coords;
-const lat=c.latitude;
-const lon=c.longitude;
+function playNextFact(welcome=""){
 
-$("status").textContent=
-"GPS active • Accuracy "+Math.round(c.accuracy)+" m";
+ if(!tourOn)return;
 
-$("speed").textContent=
-c.speed===null?"--":Math.round(c.speed*2.23694);
+ const state=currentState;
 
-$("elevation").textContent=
-c.altitude===null?"--":Math.round(c.altitude*3.28084);
+ const available=facts[state]||generalFacts;
 
-const directions=["N","NE","E","SE","S","SW","W","NW"];
+ const pool=[...available,...generalFacts];
 
-$("heading").textContent=
-c.heading===null||!Number.isFinite(c.heading)
-?"--":directions[Math.round(c.heading/45)%8];
+ const next=pool.find(f=>!spokenFacts.has(f));
 
-if(map){
-if(!marker){
-marker=L.circleMarker([lat,lon],{
-radius:11,
-color:"white",
-weight:3,
-fillColor:"#1688ff",
-fillOpacity:1
-}).addTo(map);
-map.setView([lat,lon],12);
-}else{
-marker.setLatLng([lat,lon]);
-map.panTo([lat,lon]);
+ if(!next && !welcome){
+ stopTour();
+ $("tourStatus").textContent=
+ "All available facts played. Waiting for new discoveries.";
+ return;
+ }
+
+ const message=[welcome,next]
+ .filter(Boolean).join(" ");
+
+ $("fact").textContent=message;
+
+ const generation=tourGeneration;
+
+ const speech=new SpeechSynthesisUtterance(message);
+
+ activeSpeech=speech;
+ speech.lang="en-US";
+ speech.rate=0.90;
+ speech.pitch=1;
+
+ speech.onend=()=>{
+
+ if(!tourOn||generation!==tourGeneration)return;
+
+ if(next)spokenFacts.add(next);
+
+ activeSpeech=null;
+
+ tourTimer=setTimeout(()=>{
+ if(tourOn&&generation===tourGeneration){
+ playNextFact();
+ }
+ },1800);
+
+ };
+
+ speech.onerror=()=>{
+
+ if(generation!==tourGeneration)return;
+
+ stopTour();
+
+ $("tourStatus").textContent=
+ "Voice interrupted. Tap Start Fun Facts to retry.";
+
+ };
+
+ speechSynthesis.speak(speech);
+
 }
+
+function startGPS(){
+
+ if(watchId!==null){
+
+ navigator.geolocation.clearWatch(watchId);
+
+ watchId=null;
+ gpsSession++;
+
+ currentState="";
+ currentCity="";
+ lastLookup=0;
+ lookupBusy=false;
+
+ stopTour();
+
+ $("start").textContent="Start GPS";
+ $("status").textContent="GPS paused";
+ return;
+
+ }
+
+ if(!navigator.geolocation){
+ $("status").textContent="GPS unavailable";
+ return;
+ }
+
+ $("status").textContent="Connecting to GPS...";
+ $("start").textContent="Stop GPS";
+
+ const session=++gpsSession;
+
+ watchId=navigator.geolocation.watchPosition(
+
+ position=>{
+ if(session===gpsSession){
+ updatePosition(position,session);
+ }
+ },
+
+ error=>{
+ if(session!==gpsSession)return;
+
+ $("status").textContent=error.message;
+
+ navigator.geolocation.clearWatch(watchId);
+
+ watchId=null;
+ gpsSession++;
+ currentState="";
+ lookupBusy=false;
+ lastLookup=0;
+
+ stopTour();
+
+ $("start").textContent="Start GPS";
+ },
+
+ {
+ enableHighAccuracy:true,
+ maximumAge:5000,
+ timeout:20000
+ }
+
+ );
+
 }
 
-if(!currentState){
-$("location").textContent=
-lat.toFixed(3)+", "+lon.toFixed(3);
+function updatePosition(position,session){
+
+ const c=position.coords;
+ const lat=c.latitude;
+ const lon=c.longitude;
+
+ $("status").textContent=
+ "GPS active • Accuracy "+Math.round(c.accuracy)+" m";
+
+ $("speed").textContent=
+ Number.isFinite(c.speed)
+ ?Math.round(c.speed*2.23694)
+ :"--";
+
+ $("elevation").textContent=
+ Number.isFinite(c.altitude)
+ ?Math.round(c.altitude*3.28084)
+ :"--";
+
+ const directions=["N","NE","E","SE","S","SW","W","NW"];
+
+ $("heading").textContent=
+ Number.isFinite(c.heading)
+ ?directions[Math.round(c.heading/45)%8]
+ :"--";
+
+ if(map){
+
+ if(!marker){
+
+ marker=L.circleMarker([lat,lon],{
+ radius:10,
+ color:"white",
+ weight:3,
+ fillColor:"#1688ff",
+ fillOpacity:1
+ }).addTo(map);
+
+ map.setView([lat,lon],12);
+
+ }else{
+ marker.setLatLng([lat,lon]);
+ map.panTo([lat,lon],{animate:false});
+ }
+
+ }
+
+ if(!currentState){
+ $("location").textContent=
+ lat.toFixed(3)+", "+lon.toFixed(3);
+ }
+
+ if(Date.now()-lastLookup>60000&&!lookupBusy){
+
+ lastLookup=Date.now();
+ findLocation(lat,lon,session);
+
+ }
+
 }
 
-if(Date.now()-lastLookup>60000 && !lookupBusy){
-lastLookup=Date.now();
-findLocation(lat,lon);
-}
-}
+async function findLocation(lat,lon,session){
 
-async function findLocation(lat,lon){
-lookupBusy=true;
-try{
-const response=await fetch(
-"https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="
-+lat+"&longitude="+lon+"&localityLanguage=en"
-);
+ lookupBusy=true;
 
-if(!response.ok)throw new Error("Lookup failed");
+ try{
 
-const data=await response.json();
+ const response=await fetch(
+ "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="
+ +lat+"&longitude="+lon+"&localityLanguage=en"
+ );
 
-const state=data.principalSubdivision||"";
-const city=data.city||data.locality||"";
+ if(!response.ok)throw new Error("Lookup failed");
 
-$("location").textContent=
-[city,state].filter(Boolean).join(", ")
-||"Location detected";
+ const data=await response.json();
 
-if(state && state!==currentState){
-currentState=state;
+ if(session!==gpsSession)return;
 
-currentFact=facts[state]||
-"You are exploring "+state+
-". Enjoy the journey with RoadWise 623.";
+ const state=data.principalSubdivision||"";
+ const city=data.city||data.locality||"";
 
-$("fact").textContent=currentFact;
+ const previousState=currentState;
 
-if($("auto").checked && lastAnnouncement!==state){
-lastAnnouncement=state;
-speak("You are in "+state+". "+currentFact);
-}
-}
-}catch(error){
-$("status").textContent=
-"GPS active • City lookup unavailable";
-}finally{
-lookupBusy=false;
-}
+ currentState=state;
+ currentCity=city;
+
+ $("location").textContent=
+ [city,state].filter(Boolean).join(", ")
+ ||"Location detected";
+
+ if(state&&state!==previousState){
+
+ if(tourOn){
+
+ stopSpeech();
+
+ playNextFact("Welcome to "+state+".");
+
+ }else{
+
+ $("fact").textContent=
+ "Discover "+state+
+ ". Tap Start Fun Facts to begin your audio tour.";
+
+ }
+
+ }
+
+ }catch(error){
+
+ if(session===gpsSession){
+ $("status").textContent=
+ "GPS active • City lookup unavailable";
+ }
+
+ }finally{
+
+ if(session===gpsSession){
+ lookupBusy=false;
+ }
+
+ }
+
 }
 </script>
 </body>
